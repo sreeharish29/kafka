@@ -1,0 +1,3 @@
+{
+  "classify": "Classify each claim into exactly one kind:\n- causal: asserts a cause-and-effect link (e.g., X caused Y, X happened because of Y, or has non-empty depends_on)\n- numeric: contains a measurable number, percentage, currency amount, count, or quantitative comparison\n- subjective: expresses an opinion, value judgment, speculation, or non-verifiable belief\n- factual: states an objective, verifiable event, role, or entity relationship without quantitative metrics or causal links\n\nClaims:\n{claims}"
+}

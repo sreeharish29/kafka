@@ -16,6 +16,7 @@ export type A1Payload = {
   already_present_in_db: "yes" | "no";
   memory: Record<string, { facts: string[]; sources: string[] }>;
   entities_found: number;
+  graph_seeds: string[];
   retrieved_chunks: RetrievedChunk[];
 };
 

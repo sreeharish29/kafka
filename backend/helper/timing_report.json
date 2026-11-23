@@ -1,0 +1,283 @@
+{
+  "total_wall_s": 20.277,
+  "phases_s": {
+    "startup (run_start -> first search_start: MCP spawn + browser launch)": 0.28,
+    "search phase (first search_start -> last search done)": 8.87,
+    "crawl tail (last search done -> last crawl_done)": 11.03,
+    "shutdown (last crawl_done -> finished)": 0.1
+  },
+  "time_to_first_url_queued_s": 0.299,
+  "time_to_first_crawl_start_s": 0.3,
+  "search_jobs": [
+    {
+      "job": "donsetch:0",
+      "source": "donsetch",
+      "query": "Azam Khan",
+      "start": 0.279,
+      "end": 0.3,
+      "dur": 0.02,
+      "n_urls": 7,
+      "n_new": 7,
+      "error": null
+    },
+    {
+      "job": "donsetch:1",
+      "source": "donsetch",
+      "query": "Azam Khan Supreme Court",
+      "start": 0.281,
+      "end": 0.304,
+      "dur": 0.02,
+      "n_urls": 7,
+      "n_new": 6,
+      "error": null
+    },
+    {
+      "job": "newsdata:0",
+      "source": "newsdata",
+      "query": "Azam Khan",
+      "start": 0.279,
+      "end": 1.297,
+      "dur": 1.02,
+      "n_urls": 10,
+      "n_new": 10,
+      "error": null
+    },
+    {
+      "job": "newsdata:1",
+      "source": "newsdata",
+      "query": "Azam Khan Supreme Court",
+      "start": 0.281,
+      "end": 1.319,
+      "dur": 1.04,
+      "n_urls": 10,
+      "n_new": 9,
+      "error": null
+    },
+    {
+      "job": "newsdata:2",
+      "source": "newsdata",
+      "query": "Azam Khan ED detention Rampur Jail",
+      "start": 0.282,
+      "end": 1.706,
+      "dur": 1.42,
+      "n_urls": 0,
+      "n_new": 0,
+      "error": null
+    },
+    {
+      "job": "newsdata:3",
+      "source": "newsdata",
+      "query": "Azam Khan moves Supreme Court against ED detention outside Rampur Jail",
+      "start": 0.3,
+      "end": 1.706,
+      "dur": 1.41,
+      "n_urls": 0,
+      "n_new": 0,
+      "error": null
+    },
+    {
+      "job": "donsetch:2",
+      "source": "donsetch",
+      "query": "Azam Khan ED detention Rampur Jail",
+      "start": 0.283,
+      "end": 8.836,
+      "dur": 8.55,
+      "n_urls": 7,
+      "n_new": 7,
+      "error": null
+    },
+    {
+      "job": "donsetch:3",
+      "source": "donsetch",
+      "query": "Azam Khan moves Supreme Court against ED detention outside Rampur Jail",
+      "start": 0.304,
+      "end": 9.152,
+      "dur": 8.85,
+      "n_urls": 7,
+      "n_new": 5,
+      "error": null
+    }
+  ],
+  "search_dur_by_source": {
+    "donsetch": {
+      "n": 4,
+      "min": 0.02,
+      "median": 4.29,
+      "p90": 8.85,
+      "max": 8.85,
+      "sum": 17.44
+    },
+    "newsdata": {
+      "n": 4,
+      "min": 1.02,
+      "median": 1.23,
+      "p90": 1.42,
+      "max": 1.42,
+      "sum": 4.89
+    }
+  },
+  "mcp_estimated_run_s_each": [],
+  "mcp_estimated_lock_wait_total_s": 0,
+  "queue_wait_s": {
+    "n": 44,
+    "min": 0.0,
+    "median": 1.89,
+    "p90": 8.54,
+    "max": 9.06,
+    "sum": 116.75
+  },
+  "crawl_dur_s": {
+    "n": 44,
+    "min": 0.57,
+    "median": 1.71,
+    "p90": 8.05,
+    "max": 8.12,
+    "sum": 169.93
+  },
+  "slowest_crawls": [
+    {
+      "url": "https://lawbeat.in/top-stories/azam-khan-moves-supreme-court-against-ed-arrest-post-release-in-dual-pan-card-case-1648180",
+      "worker": 0,
+      "start": 11.993,
+      "end": 20.109,
+      "crawl_s": 8.12,
+      "queue_wait_s": 2.84,
+      "ok": false,
+      "chars": 0,
+      "error": "Unexpected error in _crawl_web at line 779 in _crawl_web (../../../../../miniforge3/envs/kafka/lib/python3.12/site-packages/crawl4ai/async_crawler_strategy.py):\nError: Failed on navigating ACS-GOTO:\nPage.goto: Timeout 8000ms exceeded.\nCall log:\n  - navigating to \"https://lawbeat.in/top-stories/azam-khan-moves-supreme-court-against-ed-arrest-post-release-in-dual-pan-card-case-1648180\", waiting until \"domcontentloaded\"\n\n\nCode context:\n 774                                   tag=\"GOTO\",\n 775                                   params={\"url\": url},\n 776                               )\n 777                               response = None\n 778                           else:\n 779 →                             raise RuntimeError(f\"Failed on navigating ACS-GOTO:\\n{str(e)}\")\n 780   \n 781                       # ──────────────────────────────────────────────────────────────\n 782                       # Walk the redirect chain.  Playwright returns only the last\n 783                       # hop, so we trace the `request.redirected_from` links until the\n 784                       # first response that differs from the final one and surface its"
+    },
+    {
+      "url": "https://www.newsx.com/sports/pakistan-drop-mohammad-rizwan-imam-ul-haq-in-major-central-contracts-shake-up-294075/",
+      "worker": 8,
+      "start": 1.98,
+      "end": 10.06,
+      "crawl_s": 8.08,
+      "queue_wait_s": 0.68,
+      "ok": false,
+      "chars": 0,
+      "error": "Unexpected error in _crawl_web at line 779 in _crawl_web (../../../../../miniforge3/envs/kafka/lib/python3.12/site-packages/crawl4ai/async_crawler_strategy.py):\nError: Failed on navigating ACS-GOTO:\nPage.goto: Timeout 8000ms exceeded.\nCall log:\n  - navigating to \"https://www.newsx.com/sports/pakistan-drop-mohammad-rizwan-imam-ul-haq-in-major-central-contracts-shake-up-294075/\", waiting until \"domcontentloaded\"\n\n\nCode context:\n 774                                   tag=\"GOTO\",\n 775                                   params={\"url\": url},\n 776                               )\n 777                               response = None\n 778                           else:\n 779 →                             raise RuntimeError(f\"Failed on navigating ACS-GOTO:\\n{str(e)}\")\n 780   \n 781                       # ──────────────────────────────────────────────────────────────\n 782                       # Walk the redirect chain.  Playwright returns only the last\n 783                       # hop, so we trace the `request.redirected_from` links until the\n 784                       # first response that differs from the final one and surface its"
+    },
+    {
+      "url": "https://www.outlookindia.com/national/ed-detains-azam-khan-after-release-from-rampur-jail-in-money-laundering-case",
+      "worker": 4,
+      "start": 10.696,
+      "end": 18.757,
+      "crawl_s": 8.06,
+      "queue_wait_s": 1.86,
+      "ok": false,
+      "chars": 0,
+      "error": "Unexpected error in _crawl_web at line 779 in _crawl_web (../../../../../miniforge3/envs/kafka/lib/python3.12/site-packages/crawl4ai/async_crawler_strategy.py):\nError: Failed on navigating ACS-GOTO:\nPage.goto: Timeout 8000ms exceeded.\nCall log:\n  - navigating to \"https://www.outlookindia.com/national/ed-detains-azam-khan-after-release-from-rampur-jail-in-money-laundering-case\", waiting until \"domcontentloaded\"\n\n\nCode context:\n 774                                   tag=\"GOTO\",\n 775                                   params={\"url\": url},\n 776                               )\n 777                               response = None\n 778                           else:\n 779 →                             raise RuntimeError(f\"Failed on navigating ACS-GOTO:\\n{str(e)}\")\n 780   \n 781                       # ──────────────────────────────────────────────────────────────\n 782                       # Walk the redirect chain.  Playwright returns only the last\n 783                       # hop, so we trace the `request.redirected_from` links until the\n 784                       # first response that differs from the final one and surface its"
+    },
+    {
+      "url": "https://www.hindustantimes.com/india-news/azam-khan-money-laundering-case-ed-arrested-fresh-case-bail-supreme-court-allahabad-high-court-101793874739534.html",
+      "worker": 9,
+      "start": 0.99,
+      "end": 9.038,
+      "crawl_s": 8.05,
+      "queue_wait_s": 0.69,
+      "ok": false,
+      "chars": 0,
+      "error": "Unexpected error in _crawl_web at line 779 in _crawl_web (../../../../../miniforge3/envs/kafka/lib/python3.12/site-packages/crawl4ai/async_crawler_strategy.py):\nError: Failed on navigating ACS-GOTO:\nPage.goto: Timeout 8000ms exceeded.\nCall log:\n  - navigating to \"https://www.hindustantimes.com/india-news/azam-khan-money-laundering-case-ed-arrested-fresh-case-bail-supreme-court-allahabad-high-court-101793874739534.html\", waiting until \"domcontentloaded\"\n\n\nCode context:\n 774                                   tag=\"GOTO\",\n 775                                   params={\"url\": url},\n 776                               )\n 777                               response = None\n 778                           else:\n 779 →                             raise RuntimeError(f\"Failed on navigating ACS-GOTO:\\n{str(e)}\")\n 780   \n 781                       # ──────────────────────────────────────────────────────────────\n 782                       # Walk the redirect chain.  Playwright returns only the last\n 783                       # hop, so we trace the `request.redirected_from` links until the\n 784                       # first response that differs from the final one and surface its"
+    },
+    {
+      "url": "https://timesofindia.indiatimes.com/india/azam-khan-facing-95-cases-since-2017-moves-sc-against-his-arrest-by-ed/articleshow/135483769.cms",
+      "worker": 4,
+      "start": 1.119,
+      "end": 9.173,
+      "crawl_s": 8.05,
+      "queue_wait_s": 0.81,
+      "ok": false,
+      "chars": 0,
+      "error": "Unexpected error in _crawl_web at line 779 in _crawl_web (../../../../../miniforge3/envs/kafka/lib/python3.12/site-packages/crawl4ai/async_crawler_strategy.py):\nError: Failed on navigating ACS-GOTO:\nPage.goto: Timeout 8000ms exceeded.\nCall log:\n  - navigating to \"https://timesofindia.indiatimes.com/india/azam-khan-facing-95-cases-since-2017-moves-sc-against-his-arrest-by-ed/articleshow/135483769.cms\", waiting until \"domcontentloaded\"\n\n\nCode context:\n 774                                   tag=\"GOTO\",\n 775                                   params={\"url\": url},\n 776                               )\n 777                               response = None\n 778                           else:\n 779 →                             raise RuntimeError(f\"Failed on navigating ACS-GOTO:\\n{str(e)}\")\n 780   \n 781                       # ──────────────────────────────────────────────────────────────\n 782                       # Walk the redirect chain.  Playwright returns only the last\n 783                       # hop, so we trace the `request.redirected_from` links until the\n 784                       # first response that differs from the final one and surface its"
+    },
+    {
+      "url": "https://www.thehawk.in/news/states-and-uts/uttar-pradesh/azam-khan-facing-consequences-of-sps-misdeeds-up-minister-slams-akhilesh-yadav",
+      "worker": 8,
+      "start": 10.06,
+      "end": 18.107,
+      "crawl_s": 8.05,
+      "queue_wait_s": 8.74,
+      "ok": false,
+      "chars": 0,
+      "error": "Unexpected error in _crawl_web at line 779 in _crawl_web (../../../../../miniforge3/envs/kafka/lib/python3.12/site-packages/crawl4ai/async_crawler_strategy.py):\nError: Failed on navigating ACS-GOTO:\nPage.goto: Timeout 8000ms exceeded.\nCall log:\n  - navigating to \"https://www.thehawk.in/news/states-and-uts/uttar-pradesh/azam-khan-facing-consequences-of-sps-misdeeds-up-minister-slams-akhilesh-yadav\", waiting until \"domcontentloaded\"\n\n\nCode context:\n 774                                   tag=\"GOTO\",\n 775                                   params={\"url\": url},\n 776                               )\n 777                               response = None\n 778                           else:\n 779 →                             raise RuntimeError(f\"Failed on navigating ACS-GOTO:\\n{str(e)}\")\n 780   \n 781                       # ──────────────────────────────────────────────────────────────\n 782                       # Walk the redirect chain.  Playwright returns only the last\n 783                       # hop, so we trace the `request.redirected_from` links until the\n 784                       # first response that differs from the final one and surface its"
+    },
+    {
+      "url": "https://www.socialnews.xyz/2026/11/20/azam-khan-facing-consequences-of-sps-misdeeds-up-minister-slams-akhilesh-yadav/",
+      "worker": 5,
+      "start": 10.379,
+      "end": 18.425,
+      "crawl_s": 8.05,
+      "queue_wait_s": 9.06,
+      "ok": false,
+      "chars": 0,
+      "error": "Unexpected error in _crawl_web at line 779 in _crawl_web (../../../../../miniforge3/envs/kafka/lib/python3.12/site-packages/crawl4ai/async_crawler_strategy.py):\nError: Failed on navigating ACS-GOTO:\nPage.goto: Timeout 8000ms exceeded.\nCall log:\n  - navigating to \"https://www.socialnews.xyz/2026/11/20/azam-khan-facing-consequences-of-sps-misdeeds-up-minister-slams-akhilesh-yadav/\", waiting until \"domcontentloaded\"\n\n\nCode context:\n 774                                   tag=\"GOTO\",\n 775                                   params={\"url\": url},\n 776                               )\n 777                               response = None\n 778                           else:\n 779 →                             raise RuntimeError(f\"Failed on navigating ACS-GOTO:\\n{str(e)}\")\n 780   \n 781                       # ──────────────────────────────────────────────────────────────\n 782                       # Walk the redirect chain.  Playwright returns only the last\n 783                       # hop, so we trace the `request.redirected_from` links until the\n 784                       # first response that differs from the final one and surface its"
+    },
+    {
+      "url": "https://newsable.asianetnews.com/sports/babar-azam-and-salman-ali-agha-lead-new-pakistan-cricket-contracts-articleshow-8d39785",
+      "worker": 2,
+      "start": 2.167,
+      "end": 10.203,
+      "crawl_s": 8.04,
+      "queue_wait_s": 0.87,
+      "ok": false,
+      "chars": 0,
+      "error": "Unexpected error in _crawl_web at line 779 in _crawl_web (../../../../../miniforge3/envs/kafka/lib/python3.12/site-packages/crawl4ai/async_crawler_strategy.py):\nError: Failed on navigating ACS-GOTO:\nPage.goto: Timeout 8000ms exceeded.\nCall log:\n  - navigating to \"https://newsable.asianetnews.com/sports/babar-azam-and-salman-ali-agha-lead-new-pakistan-cricket-contracts-articleshow-8d39785\", waiting until \"domcontentloaded\"\n\n\nCode context:\n 774                                   tag=\"GOTO\",\n 775                                   params={\"url\": url},\n 776                               )\n 777                               response = None\n 778                           else:\n 779 →                             raise RuntimeError(f\"Failed on navigating ACS-GOTO:\\n{str(e)}\")\n 780   \n 781                       # ──────────────────────────────────────────────────────────────\n 782                       # Walk the redirect chain.  Playwright returns only the last\n 783                       # hop, so we trace the `request.redirected_from` links until the\n 784                       # first response that differs from the final one and surface its"
+    },
+    {
+      "url": "https://timesofindia.indiatimes.com/sports/cricket/news/pakistan-drop-mohammad-rizwan-shan-masood-and-imam-ul-haq-as-pcb-finally-announces-long-delayed-central-contracts/articleshow/136048989.cms",
+      "worker": 5,
+      "start": 2.336,
+      "end": 10.379,
+      "crawl_s": 8.04,
+      "queue_wait_s": 1.04,
+      "ok": false,
+      "chars": 0,
+      "error": "Unexpected error in _crawl_web at line 779 in _crawl_web (../../../../../miniforge3/envs/kafka/lib/python3.12/site-packages/crawl4ai/async_crawler_strategy.py):\nError: Failed on navigating ACS-GOTO:\nPage.goto: Timeout 8000ms exceeded.\nCall log:\n  - navigating to \"https://timesofindia.indiatimes.com/sports/cricket/news/pakistan-drop-mohammad-rizwan-shan-masood-and-imam-ul-haq-as-pcb-finally-announces-long-delayed-central-contracts/articleshow/136048989.cms\", waiting until \"domcontentloaded\"\n\n\nCode context:\n 774                                   tag=\"GOTO\",\n 775                                   params={\"url\": url},\n 776                               )\n 777                               response = None\n 778                           else:\n 779 →                             raise RuntimeError(f\"Failed on navigating ACS-GOTO:\\n{str(e)}\")\n 780   \n 781                       # ──────────────────────────────────────────────────────────────\n 782                       # Walk the redirect chain.  Playwright returns only the last\n 783                       # hop, so we trace the `request.redirected_from` links until the\n 784                       # first response that differs from the final one and surface its"
+    },
+    {
+      "url": "https://news.abplive.com/videos/news/india-up-politics-azam-khan-targets-owaisi-over-hyderabadi-biryani-battle-for-muslim-votes-intensifies-1876766",
+      "worker": 2,
+      "start": 10.203,
+      "end": 18.241,
+      "crawl_s": 8.04,
+      "queue_wait_s": 8.88,
+      "ok": false,
+      "chars": 0,
+      "error": "Unexpected error in _crawl_web at line 779 in _crawl_web (../../../../../miniforge3/envs/kafka/lib/python3.12/site-packages/crawl4ai/async_crawler_strategy.py):\nError: Failed on navigating ACS-GOTO:\nPage.goto: Timeout 8000ms exceeded.\nCall log:\n  - navigating to \"https://news.abplive.com/videos/news/india-up-politics-azam-khan-targets-owaisi-over-hyderabadi-biryani-battle-for-muslim-votes-intensifies-1876766\", waiting until \"domcontentloaded\"\n\n\nCode context:\n 774                                   tag=\"GOTO\",\n 775                                   params={\"url\": url},\n 776                               )\n 777                               response = None\n 778                           else:\n 779 →                             raise RuntimeError(f\"Failed on navigating ACS-GOTO:\\n{str(e)}\")\n 780   \n 781                       # ──────────────────────────────────────────────────────────────\n 782                       # Walk the redirect chain.  Playwright returns only the last\n 783                       # hop, so we trace the `request.redirected_from` links until the\n 784                       # first response that differs from the final one and surface its"
+    }
+  ],
+  "crawl_outcomes": {
+    "total": 44,
+    "ok": 28,
+    "failed": 16,
+    "timeouts": 0,
+    "ok_but_empty_text": 0,
+    "time_burned_on_failures_s": 114.02,
+    "time_burned_on_timeouts_s": 0
+  },
+  "workers": {
+    "n_workers": 10,
+    "crawl_window_s": 19.88,
+    "busy_s_by_worker": {
+      "0": 19.82,
+      "1": 12.29,
+      "2": 17.94,
+      "3": 19.18,
+      "4": 18.45,
+      "5": 18.12,
+      "6": 13.49,
+      "7": 12.98,
+      "8": 17.81,
+      "9": 19.87
+    },
+    "avg_utilization_pct": 85.5,
+    "pct_time_starved_waiting_for_urls": 38.3,
+    "pct_time_saturated_with_backlog": 59.7
+  },
+  "notes": [
+    "Biggest phase: crawl tail = 11.0s of 20.3s.",
+    "Workers were starved 38.3% of the crawl window -> search is the bottleneck, not crawling.",
+    "Workers saturated with a backlog 59.7% of the time -> crawling is the bottleneck (more workers / lower timeout / skip slow domains).",
+    "Long crawl tail after search ended: look at 'slowest_crawls' for stragglers."
+  ]
+}

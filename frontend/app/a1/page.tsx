@@ -124,7 +124,7 @@ export default function A1Page() {
     [a1]
   );
 
-  const seeds = useMemo(() => memory.map(([entity]) => entity), [memory]);
+  const seeds = useMemo(() => a1?.graph_seeds ?? [], [a1]);
 
   // Derived view state
   const kind: "loading" | "done" | "error" = error

@@ -1,0 +1,7 @@
+{
+  "dependencies": ["."],
+  "graphs": {
+    "misinformation_pipeline": "./backend/graph.py:graph"
+  },
+  "env": ".env"
+}

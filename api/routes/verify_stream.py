@@ -63,7 +63,8 @@ async def verify_stream(request: VerifyRequest):
                     "status": "completed",
                     "already_present_in_db": state.already_present_in_db,
                     "memory": state.memory,
-                    "entities_found": len(state.memory),
+                    "entities_found": len(a1_result.get("graph_seeds", [])),
+                    "graph_seeds": a1_result.get("graph_seeds", []),
                     "retrieved_chunks": state.retrieved_chunks,
                 },
             })
