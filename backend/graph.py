@@ -4,12 +4,14 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
+from langchain_core.runnables import RunnableConfig
 from langgraph.graph import END, START, StateGraph
 from langgraph.types import Send
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
+from backend.helper.events import traced
 from backend.nodes import a1, a2, a3, a4, a5, a6, a7, a8
 from backend.stageB.influence import b9, b10
 from backend.stageB.reduction import b6, b7, b8
@@ -35,7 +37,7 @@ INFLUENCE_ORDER = [("b9", b9), ("b10", b10)]
 def _build_stage_b_branch(order: list[tuple[str, object]]):
     g = StateGraph(StageBState)
     for name, mod in order:
-        g.add_node(name, mod.run)
+        g.add_node(name, traced(name, "B")(mod.run))
     names = [START] + [n for n, _ in order] + [END]
     for src, dst in zip(names, names[1:]):
         g.add_edge(src, dst)
@@ -72,20 +74,25 @@ def fanout_stage_b(state: StageAState) -> list[Send] | str:
     ]
 
 
-async def _run_replacement(sub: StageBState) -> dict:
-    out = await replacement_branch.ainvoke(sub)
+# Track wrappers: `config` is passed explicitly into the subgraph so its node events land in the same
+# run log (config is not auto-propagated on Python 3.10).
+@traced("b_replacement", "B")
+async def _run_replacement(sub: StageBState, config: RunnableConfig) -> dict:
+    out = await replacement_branch.ainvoke(sub, config)
     res = out.get("result")
     return {"claim_results": [res] if res is not None else [], "errors": out.get("errors", [])}
 
 
-async def _run_reduction(sub: StageBState) -> dict:
-    out = await reduction_branch.ainvoke(sub)
+@traced("b_reduction", "B")
+async def _run_reduction(sub: StageBState, config: RunnableConfig) -> dict:
+    out = await reduction_branch.ainvoke(sub, config)
     res = out.get("result")
     return {"claim_results": [res] if res is not None else [], "errors": out.get("errors", [])}
 
 
-async def _run_influence(sub: StageBState) -> dict:
-    out = await influence_branch.ainvoke(sub)
+@traced("b_influence", "B")
+async def _run_influence(sub: StageBState, config: RunnableConfig) -> dict:
+    out = await influence_branch.ainvoke(sub, config)
     res = out.get("result")
     return {"claim_results": [res] if res is not None else [], "errors": out.get("errors", [])}
 
@@ -124,7 +131,7 @@ def build(checkpointer=None):
 
     # Stage A nodes
     for name, mod in STAGE_A_ORDER:
-        g.add_node(name, mod.run)
+        g.add_node(name, traced(name, "A")(mod.run))
 
     stage_a_names = [START] + [n for n, _ in STAGE_A_ORDER]
     for src, dst in zip(stage_a_names, stage_a_names[1:]):
@@ -134,8 +141,8 @@ def build(checkpointer=None):
     g.add_node("b_replacement", _run_replacement)
     g.add_node("b_reduction", _run_reduction)
     g.add_node("b_influence", _run_influence)
-    g.add_node("b_aggregate", b_aggregate)
-    g.add_node("b_synthesize", b_synthesize)
+    g.add_node("b_aggregate", traced("b_aggregate", "B")(b_aggregate))
+    g.add_node("b_synthesize", traced("b_synthesize", "B")(b_synthesize))
 
     g.add_conditional_edges(
         "a8",

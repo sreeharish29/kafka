@@ -23,7 +23,9 @@ const API_BASE = (process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:8000')
   .replace(/\/+$/, '')
   .replace(/\/api\/verify\/stream$/, '')
   .replace(/\/api$/, '');
-const API = `${API_BASE}/api/verify/stream`;
+const API = `${API_BASE}/api`;
+const CRAWL_TYPES = new Set(['fetch_start', 'fetch_done', 'search_start', 'search_done',
+  'search_error', 'url_queued', 'crawl_start', 'crawl_done']);
 
 const FOLLOW = 0.72; // playhead sits at this fraction of the viewport
 const WIRE_GROW = 0.6; // display seconds for a wire to reach its box
@@ -385,52 +387,49 @@ export default function Page() {
         text,
         (name, data) => {
           if (!current()) return;
+          const ev = data as Ev;
 
-          if (name === 'crawl_event') {
-            const ev = data as Ev;
-            if (typeof ev.t !== 'number' || typeof ev.type !== 'string') {
-              console.warn('dropped crawl_event, bad shape:', ev);
-              return;
-            }
-            if (ev.t > 1e9) {
-              // epoch seconds -> seconds since the first crawl event
-              base ??= ev.t;
-              ev.t = ev.t - base;
-            }
+          if (CRAWL_TYPES.has(name)) {
+            if (typeof ev.t !== 'number') return; // t is already seconds since run start
 
-            // if crawl_done carries the page text, keep it for the "Selected page" panel
-            if (ev.type === 'crawl_done' && typeof ev.url === 'string') {
-              const u = ev.url;
-              if (typeof ev.text === 'string' || typeof ev.title === 'string') {
-                artBuf[u] = {
-                  url: u,
-                  final_url: typeof ev.final_url === 'string' ? ev.final_url : u,
-                  success: Boolean(ev.ok),
-                  error: ev.error ? String(ev.error) : null,
-                  title: typeof ev.title === 'string' ? ev.title : undefined,
-                  text: typeof ev.text === 'string' ? ev.text : '',
-                };
-              }
+            // crawl_done carries the title (no page text) for the "Selected page" panel
+            if (name === 'crawl_done' && typeof ev.url === 'string') {
+              artBuf[ev.url] = {
+                url: ev.url,
+                final_url: ev.url,
+                success: Boolean(ev.ok),
+                error: ev.error ? String(ev.error) : null,
+                title: typeof ev.title === 'string' ? ev.title : undefined,
+                text: '',
+              };
             }
 
             evBuf.push(ev);
             if (!raf) raf = requestAnimationFrame(flush);
-          } else if (name === 'a3') {
-            const a3 = (data as { a3?: Record<string, unknown> }).a3 ?? {};
-            const skipped = Boolean(a3.skipped_crawl);
-            setResult({
-              entities: Array.isArray(a3.entities) ? a3.entities.length : 0,
-              triples: Array.isArray(a3.triples) ? a3.triples.length : 0,
-              modified: typeof a3.modified_sentence === 'string' ? a3.modified_sentence : undefined,
-              skipped,
-              reason: typeof a3.skip_reason === 'string' ? a3.skip_reason : undefined,
-            });
-            setStage(skipped ? `a3 done (crawl skipped${a3.skip_reason ? `: ${String(a3.skip_reason)}` : ''})` : 'a3');
-          } else if (name === 'error') {
-            const d = data as { stage?: string; error?: string };
-            setStage(`error in ${d.stage ?? '?'}: ${d.error ?? 'unknown'}`);
-          } else if (name === 'a1' || name === 'a2' || name === 'session' || name === 'done') {
-            setStage(name);
+          } else if (name === 'node_start') {
+            setStage(String(ev.node));
+          } else if (name === 'node_output' && ev.node === 'a3') {
+            const o = (ev.output ?? {}) as Record<string, unknown>;
+            setResult((p) => ({
+              entities: Array.isArray(o.entities) ? o.entities.length : 0,
+              triples: p?.triples ?? 0,
+              modified: typeof o.modified_sentence === 'string' ? o.modified_sentence : undefined,
+              skipped: p?.skipped,
+              reason: p?.reason,
+            }));
+          } else if (name === 'run_result') {
+            const r = (ev.result ?? {}) as Record<string, unknown>;
+            setResult((p) => ({
+              entities: Array.isArray(r.entities) ? r.entities.length : p?.entities ?? 0,
+              triples: Array.isArray(r.triples) ? r.triples.length : p?.triples ?? 0,
+              modified: typeof r.modified_sentence === 'string' ? r.modified_sentence : p?.modified,
+              skipped: Boolean(r.a3_skipped_crawl),
+              reason: p?.reason,
+            }));
+          } else if (name === 'run_done') {
+            setStage('done');
+          } else if (name === 'run_error') {
+            setStage(`error: ${String(ev.error ?? 'unknown')}`);
           }
         },
         ac.signal,

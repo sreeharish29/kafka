@@ -4,6 +4,12 @@
    Everything here is pure. The whole run is loaded up front, so the page
    can derive the picture for ANY moment from (model, cursor), which is
    what makes seeking, speed changes and skip-gaps cheap and exact.
+
+   Works with both log formats:
+     legacy   crawl_start carries `worker`, run_start carries `queries`/`workers`
+     runs API crawl_start has no worker (lanes are packed by time interval),
+              queries come from fetch_start, and several fetch rounds can run at once
+              (A3, B1, B6), so the same job name ("mcp:0") can be open twice.
    ===================================================================== */
 
 export type Ev = { t: number; type: string; [k: string]: unknown };
@@ -45,7 +51,7 @@ export function parseArticles(json: unknown): Record<string, Article> {
 /* ------------------------------------------------------------- model */
 
 export type Job = {
-  id: string;
+  id: string; // unique label, e.g. "mcp:0" or "r2·nd:1" (round 2) when several fetch rounds run
   source: string;
   query: string;
   row: number;
@@ -62,7 +68,7 @@ export type Job = {
 export type Crawl = {
   url: string;
   worker: number;
-  job: string | null; // which search job queued this url
+  job: string | null; // Job.id of the search job that queued this url
   tQueued: number | null;
   iStart: number;
   iEnd: number | null;
@@ -70,6 +76,7 @@ export type Crawl = {
   tEnd: number | null;
   ok?: boolean;
   chars?: number;
+  title?: string;
   error?: string | null;
 };
 
@@ -89,26 +96,67 @@ export type Model = {
 const str = (v: unknown) => (v === undefined || v === null ? '' : String(v));
 
 export function buildModel(events: Ev[]): Model {
-  const jobs = new Map<string, Job>();
+  const jobs = new Map<string, Job>(); // key `${rawJob}|${query}`
   const jobList: Job[] = [];
+  const usedIds = new Set<string>();
+  const queryRound = new Map<string, number>();
   const queuedMap = new Map<string, Queued>();
   const queued: Queued[] = [];
   const open = new Map<string, Crawl>();
   const crawls: Crawl[] = [];
-  let workers = 6;
+  let baseWorkers = 6;
   let queries: string[] = [];
+  let round = 0;
+
+  // pass 0: when does each url finish? lets us pack crawls into lanes without overlap
+  const doneAt = new Map<string, number>();
+  for (const ev of events) {
+    if (ev.type === 'crawl_done') {
+      const u = str(ev.url);
+      if (!doneAt.has(u)) doneAt.set(u, ev.t);
+    }
+  }
+  const laneFree: number[] = [];
+  const assignLane = (t: number, end: number) => {
+    let k = laneFree.findIndex((f) => f <= t);
+    if (k < 0) {
+      k = laneFree.length;
+      laneFree.push(0);
+    }
+    laneFree[k] = end;
+    return k;
+  };
+
+  const addQueries = (qs: unknown) => {
+    if (!Array.isArray(qs)) return;
+    for (const q of qs as string[]) if (!queries.includes(q)) queries.push(q);
+  };
 
   events.forEach((ev, i) => {
     switch (ev.type) {
       case 'run_start':
-        workers = Number(ev.workers) || 6;
-        queries = Array.isArray(ev.queries) ? (ev.queries as string[]) : [];
+        baseWorkers = Number(ev.workers) || 6;
+        queries = [];
+        addQueries(ev.queries);
         break;
+      case 'fetch_start': {
+        round += 1;
+        const qs = Array.isArray(ev.queries) ? (ev.queries as string[]) : [];
+        addQueries(qs);
+        for (const q of qs) if (!queryRound.has(q)) queryRound.set(q, round);
+        break;
+      }
       case 'search_start': {
+        const raw = str(ev.job);
+        const query = str(ev.query);
+        const r = queryRound.get(query) ?? 0;
+        let id = r ? `r${r}·${raw.replace('newsdata', 'nd')}` : raw;
+        while (usedIds.has(id)) id += "'";
+        usedIds.add(id);
         const j: Job = {
-          id: str(ev.job),
+          id,
           source: str(ev.source),
-          query: str(ev.query),
+          query,
           row: jobList.length,
           iStart: i,
           iEnd: null,
@@ -116,13 +164,13 @@ export function buildModel(events: Ev[]): Model {
           tEnd: null,
           status: 'run',
         };
-        jobs.set(j.id, j);
+        jobs.set(`${raw}|${query}`, j);
         jobList.push(j);
         break;
       }
       case 'search_done':
       case 'search_error': {
-        const j = jobs.get(str(ev.job));
+        const j = jobs.get(`${str(ev.job)}|${str(ev.query)}`);
         if (!j) break;
         j.iEnd = i;
         j.tEnd = ev.t;
@@ -138,19 +186,36 @@ export function buildModel(events: Ev[]): Model {
       }
       case 'url_queued': {
         const url = str(ev.url);
-        if (!queuedMap.has(url)) {
-          const q = { url, i, t: ev.t, job: str(ev.job) };
-          queuedMap.set(url, q);
-          queued.push(q);
+        if (queuedMap.has(url)) break;
+        const raw = str(ev.job);
+        // url_queued has no query, so find it from the search_done that follows for the same job name
+        let key: string | null = null;
+        for (let k = i + 1; k < events.length; k++) {
+          const e2 = events[k];
+          if ((e2.type === 'search_done' || e2.type === 'search_error') && str(e2.job) === raw) {
+            key = `${raw}|${str(e2.query)}`;
+            break;
+          }
         }
+        if (!key) {
+          // search still running (live): the earliest open job with that name
+          for (const [k, j] of jobs) if (k.startsWith(`${raw}|`) && j.status === 'run') { key = k; break; }
+        }
+        const q = { url, i, t: ev.t, job: (key ? jobs.get(key)?.id : undefined) ?? raw };
+        queuedMap.set(url, q);
+        queued.push(q);
         break;
       }
       case 'crawl_start': {
         const url = str(ev.url);
         const q = queuedMap.get(url);
+        const worker =
+          ev.worker !== undefined && ev.worker !== null
+            ? Number(ev.worker) || 0
+            : assignLane(ev.t, doneAt.get(url) ?? Number.POSITIVE_INFINITY);
         const c: Crawl = {
           url,
-          worker: Number(ev.worker) || 0,
+          worker,
           job: q?.job ?? null,
           tQueued: q?.t ?? null,
           iStart: i,
@@ -160,7 +225,6 @@ export function buildModel(events: Ev[]): Model {
         };
         crawls.push(c);
         open.set(url, c);
-        workers = Math.max(workers, c.worker + 1);
         break;
       }
       case 'crawl_done': {
@@ -170,12 +234,15 @@ export function buildModel(events: Ev[]): Model {
         c.tEnd = ev.t;
         c.ok = Boolean(ev.ok);
         c.chars = Number(ev.chars) || 0;
+        c.title = ev.title ? str(ev.title) : undefined;
         c.error = ev.error ? str(ev.error) : null;
         open.delete(c.url);
         break;
       }
     }
   });
+
+  const workers = Math.max(baseWorkers, laneFree.length, ...crawls.map((c) => c.worker + 1));
 
   return {
     events,

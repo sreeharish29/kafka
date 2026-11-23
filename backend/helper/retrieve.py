@@ -13,10 +13,12 @@ sys.path.insert(0, str(ROOT))
 load_dotenv(ROOT / ".env")
 
 from backend.helper import search_fetch
+from backend.helper.events import emit
 
 LLM = ChatCohere(model=os.getenv("COHERE_MODEL", "command-a-03-2025"), temperature=0)
 RRF_K, GRAPH_WEIGHT = 60, 0.5                # graph facts are short, weak NLI premises
 PLACEHOLDER = re.compile(r"^ENT\d+$", re.I)  # latent entities from A3
+WORD = re.compile(r"\w+")
 
 
 class QueryVariants(BaseModel):
@@ -63,10 +65,24 @@ def _rrf_fuse(ranked_lists, k=RRF_K):  # rank only, never raw scores (different 
     return sorted(fused.values(), key=lambda x: x["rrf_score"], reverse=True)
 
 
+def _rank_web(web, claim_text):
+    """Web pages arrive in crawl order, which is not relevance. Order them by cheap lexical overlap
+    with the claim so RRF ranks them meaningfully (swap for an embedding / NLI score later)."""
+    terms = {w.lower() for w in WORD.findall(claim_text) if len(w) > 3}
+    if not terms:
+        return web
+    for d in web:
+        words = {w.lower() for w in WORD.findall(d["text"])}
+        d["dense_score"] = round(len(terms & words) / len(terms), 3)
+    return sorted(web, key=lambda d: d["dense_score"], reverse=True)
+
+
 async def hybrid_retrieve(claim_text, triple_entities=None, mcp_call=None, top_k=6,
                           min_local_hits=3, skip_web_fallback=False) -> dict:
+    emit("retrieval_start", claim=claim_text)
     v = (await VARIANT_LLM.ainvoke(PROMPT.format(claim=claim_text))).model_dump()
     queries = [v["original"], v["neutral"], v["negation"]]
+    emit("query_variants", **v)
     qdrant_lists, graph, web = [], [], []
 
     if mcp_call:
@@ -90,10 +106,22 @@ async def hybrid_retrieve(claim_text, triple_entities=None, mcp_call=None, top_k
             except Exception:
                 pass
 
-    if len({d["text"][:160] for lst in qdrant_lists for d in lst}) < min_local_hits and not skip_web_fallback:
-        fetched = await search_fetch.search_and_fetch(queries, max_results_per_query=3)
-        web = [_doc(t[:1500], a.get("title") or a.get("url") or "web", 0.0, url=a.get("url"))
-               for a in fetched if (t := (a.get("text") or a.get("snippet") or "").strip())]
+    n_local = len({d["text"][:160] for lst in qdrant_lists for d in lst})
+    emit("local_retrieval", qdrant_unique=n_local, graph_facts=len(graph), min_local_hits=min_local_hits)
+
+    if n_local < min_local_hits and not skip_web_fallback:
+        emit("web_fallback", reason=f"{n_local} local hits < {min_local_hits}", queries=queries)
+        try:
+            fetched = await search_fetch.search_and_fetch(queries, max_results_per_query=3)
+            web = [_doc(t[:1500], a.get("title") or a.get("url") or "web", 0.0, url=a.get("url"))
+                   for a in fetched if (t := (a.get("text") or a.get("snippet") or "").strip())]
+            web = _rank_web(web, claim_text)
+        except Exception as e:   # a failed web fallback must not kill retrieval
+            emit("web_fallback_error", error=repr(e))
 
     lists = [(lst, 1.0) for lst in qdrant_lists] + [(graph, GRAPH_WEIGHT), (web, 1.0)]
-    return {"queries": v, "evidence": _rrf_fuse(lists)[:top_k]}
+    evidence = _rrf_fuse(lists)[:top_k]
+    emit("retrieval_done", n_web=len(web), evidence=[
+        {"source": d["source"], "url": d.get("url"), "rrf": round(d["rrf_score"], 4),
+         "dense": round(d["dense_score"], 3), "text": d["text"][:300]} for d in evidence])
+    return {"queries": v, "evidence": evidence}

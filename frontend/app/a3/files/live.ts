@@ -1,49 +1,59 @@
-/* live.ts — POST + Server-Sent Events over fetch.
-   EventSource cannot POST, so the stream is read by hand.
-   Calls onEvent(name, data) for every SSE block:
-   session | a1 | a2 | crawl_event | a3 | done | error */
+/* live.ts — start a run with POST /api/runs, then follow its events over SSE.
+   `base` is "<host>/api" (no trailing slash).
+   Calls onEvent(type, event) for EVERY event the backend emits
+   (run_start, node_start, node_output, search_start, crawl_start, ..., run_done).
+   Resolves when the run ends (run_done / run_error), rejects on abort or a dropped stream. */
 
 export async function streamVerify(
-  url: string,
+  base: string,
   sentence: string,
   onEvent: (name: string, data: unknown) => void,
   signal: AbortSignal,
 ): Promise<void> {
-  const res = await fetch(url, {
+  const res = await fetch(`${base}/runs`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' },
+    headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ sentence }),
     signal,
   });
-  if (!res.ok || !res.body) throw new Error(`HTTP ${res.status}`);
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  const { run_id } = (await res.json()) as { run_id: string };
+  onEvent('session', { run_id });
 
-  const reader = res.body.getReader();
-  const dec = new TextDecoder();
-  let buf = '';
+  await new Promise<void>((resolve, reject) => {
+    const es = new EventSource(`${base}/runs/${run_id}/events`);
 
-  for (;;) {
-    const { value, done } = await reader.read();
-    if (done) break;
-    buf += dec.decode(value, { stream: true }).replace(/\r\n/g, '\n');
+    const stop = () => {
+      es.close();
+      signal.removeEventListener('abort', onAbort);
+    };
+    const onAbort = () => {
+      stop();
+      reject(new DOMException('Aborted', 'AbortError'));
+    };
+    if (signal.aborted) return onAbort();
+    signal.addEventListener('abort', onAbort);
 
-    let i: number;
-    while ((i = buf.indexOf('\n\n')) >= 0) {
-      const block = buf.slice(0, i);
-      buf = buf.slice(i + 2);
-
-      let name = 'message';
-      const data: string[] = [];
-      for (const line of block.split('\n')) {
-        if (line.startsWith(':')) continue; // heartbeat comment
-        if (line.startsWith('event:')) name = line.slice(6).trim();
-        else if (line.startsWith('data:')) data.push(line.slice(5).trimStart());
-      }
-      if (!data.length) continue;
+    es.onmessage = (m) => {
+      let ev: { type?: string };
       try {
-        onEvent(name, JSON.parse(data.join('\n')));
+        ev = JSON.parse(m.data);
       } catch {
-        /* ignore a malformed block */
+        return; // ignore a malformed block
       }
-    }
-  }
+      if (typeof ev.type !== 'string') return;
+      onEvent(ev.type, ev);
+      if (ev.type === 'run_done' || ev.type === 'run_error') {
+        stop(); // must close here, or EventSource reconnects forever after the server ends the stream
+        resolve();
+      }
+    };
+    // EventSource retries by itself (and resumes through Last-Event-ID); only give up if it is closed for good
+    es.onerror = () => {
+      if (es.readyState === EventSource.CLOSED) {
+        stop();
+        reject(new Error('event stream closed'));
+      }
+    };
+  });
 }
