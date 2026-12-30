@@ -1,0 +1,3 @@
+{"t": 0.0, "ts": 1798644040.4141548, "run_id": "70dc3fa3ed49", "type": "run_queued", "sentence": "The Indian government replaced MGNREGA with VBG-RAMG Yojana and reduced person days by 40%"}
+{"t": 1.042, "ts": 1798644041.4559045, "run_id": "70dc3fa3ed49", "type": "run_start", "sentence": "The Indian government replaced MGNREGA with VBG-RAMG Yojana and reduced person days by 40%", "workers": 6}
+{"t": 1.044, "ts": 1798644041.458353, "run_id": "70dc3fa3ed49", "type": "node_start", "node": "a1", "stage": "A"}

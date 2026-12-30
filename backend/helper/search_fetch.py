@@ -3,15 +3,17 @@ from pathlib import Path
 from urllib.parse import urlparse
 from dotenv import load_dotenv
 import requests
-from crawl4ai import AsyncWebCrawler, BrowserConfig, CrawlerRunConfig, CacheMode
+from crawl4ai import AsyncWebCrawler, BrowserConfig, CrawlerRunConfig, CacheMode, MemoryAdaptiveDispatcher
 from crawl4ai.content_filter_strategy import PruningContentFilter
 from crawl4ai.markdown_generation_strategy import DefaultMarkdownGenerator
 from langchain_mcp_adapters.client import MultiServerMCPClient
 
-from backend.helper.events import emit
+from backend.helper.events import current_run_id, emit, merge_articles
 
 load_dotenv(Path(__file__).resolve().parents[2] / ".env")
 MAX_URLS, MAX_CHARS = 12, 15_000
+CRAWL_WORKERS = 6
+_CRAWL_SEM = asyncio.Semaphore(CRAWL_WORKERS)  # shared across parallel A3 slot fetches
 SKIP_DOMAINS = {"facebook.com", "youtube.com", "youtu.be", "reddit.com", "instagram.com", "x.com", "twitter.com"}
 
 
@@ -76,9 +78,8 @@ async def _search_jobs(queries, tool, per_query):
 
 async def _crawl(urls, found):
     md = DefaultMarkdownGenerator(content_filter=PruningContentFilter(threshold=0.45, threshold_type="fixed"))
-    # stream=True -> pages come back as each one finishes, so crawl_done timestamps are real
     cfg = CrawlerRunConfig(cache_mode=CacheMode.BYPASS, page_timeout=10_000, excluded_tags=["nav", "footer", "header"],
-                           markdown_generator=md, stream=True)
+                           markdown_generator=md)
     results = {}
 
     def record(p):
@@ -90,23 +91,33 @@ async def _crawl(urls, found):
                           "found_by": sorted(found.get(p.url, []))}
         emit("crawl_done", url=p.url, ok=ok, chars=len(text), title=title, error=results[p.url]["error"])
 
-    # crawl4ai's dispatcher decides the real start per page, so "start" = batch submitted.
-    # The frontend can pack the (crawl_start, crawl_done) intervals into lanes.
-    for u in urls:
-        emit("crawl_start", url=u)
+    # Exactly 6 concurrent crawls. Emitting crawl_start at each real start (instead of a
+    # single batch timestamp) keeps the 6 frontend lanes free of overlapping boxes.
     async with AsyncWebCrawler(config=BrowserConfig(headless=True)) as crawler:
-        res = await crawler.arun_many(urls, config=cfg)
-        if hasattr(res, "__aiter__"):          # streaming generator
-            async for p in res:
-                record(p)
-        else:                                  # older crawl4ai: plain list
-            for p in res:
-                record(p)
+        async def fetch_one(u):
+            async with _CRAWL_SEM:
+                emit("crawl_start", url=u, workers=CRAWL_WORKERS)
+                try:
+                    p = await crawler.arun(url=u, config=cfg)
+                    record(p)
+                except Exception as e:
+                    results[u] = {"url": u, "success": False, "title": "", "text": "",
+                                  "error": repr(e), "found_by": sorted(found.get(u, []))}
+                    emit("crawl_done", url=u, ok=False, chars=0, title="", error=repr(e))
+
+        await asyncio.gather(*(fetch_one(u) for u in urls))
 
     for u in urls:                             # anything that never came back
         if u not in results:
             results[u] = {"url": u, "success": False, "title": "", "text": "", "error": "no result", "found_by": sorted(found.get(u, []))}
             emit("crawl_done", url=u, ok=False, chars=0, title="", error="no result")
+
+    # Persist the full link + title + body text per run so A5 (and A3 article view)
+    # can consume the entire extracted text without bloating the SSE event stream.
+    rid = current_run_id()
+    if rid:
+        articles = merge_articles(rid, results)
+        emit("articles_ready", count=len(articles), path=f"{rid}.articles.json")
     return results
 
 

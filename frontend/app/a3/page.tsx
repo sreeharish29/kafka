@@ -1,13 +1,15 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { CSSProperties } from 'react';
 import { Canvas, useFrame } from '@react-three/fiber';
 import { Line } from '@react-three/drei';
 import { Bloom, EffectComposer } from '@react-three/postprocessing';
 import * as THREE from 'three';
 import { JetBrains_Mono } from 'next/font/google';
+import { useRouter } from 'next/navigation';
 import styles from './a3.module.css';
+import { getClarificationSnapshot, subscribeClarification } from '../lib/verifyClient';
 import {
   BOARD_H,
   BOARD_W,
@@ -26,6 +28,7 @@ import type { Side } from './grid';
 import { offsetPath, routeWire } from './wire-router';
 
 const mono = JetBrains_Mono({ subsets: ['latin'], variable: '--font-mono' });
+const noopSubscribe = () => () => {};
 
 /* ---------------------------------------------------------------- config */
 
@@ -180,6 +183,14 @@ function useFit() {
 }
 
 export default function Page() {
+  const router = useRouter();
+  const clarification = useSyncExternalStore(
+    subscribeClarification,
+    getClarificationSnapshot,
+    () => null,
+  );
+  const isClient = useSyncExternalStore(noopSubscribe, () => true, () => false);
+  const clarificationRequired = clarification !== null;
   const [source, setSource] = useState<string | null>(null);
   const [wires, setWires] = useState<WireData[]>([]);
   const [nodeStates, setNodeStates] = useState<Record<string, NodeState>>({});
@@ -346,6 +357,15 @@ export default function Page() {
           <button type="button" className={styles.hudBtn} onClick={clearAll} disabled={!wires.length && !source}>
             Clear wires
           </button>
+          {isClient && (
+            <button
+              type="button"
+              className={styles.hudBtn}
+              onClick={() => router.push(clarificationRequired ? '/a4' : '/a5')}
+            >
+              A4/A5 →
+            </button>
+          )}
           <span className={styles.chip} data-phase={phase}>
             <i className={styles.chipDot} />
             {statusText}

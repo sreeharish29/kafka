@@ -1,14 +1,16 @@
 
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { useRouter } from "next/navigation";
 
 import styles from "./a2.module.css";
 
 import {
+  getClarificationSnapshot,
   getJob,
   lastSentence,
+  subscribeClarification,
   type VerifyResponse,
 } from "../lib/verifyClient";
 
@@ -43,6 +45,12 @@ export default function A2Page() {
   const [pageState, setPageState] = useState<PageState>({
     kind: "loading",
   });
+  const clarification = useSyncExternalStore(
+    subscribeClarification,
+    getClarificationSnapshot,
+    () => null,
+  );
+  const clarificationRequired = clarification !== null;
 
     useEffect(() => {
     const job = getJob();
@@ -248,6 +256,16 @@ export default function A2Page() {
               >
                 ← Back to A1
               </button>
+
+              {clarificationRequired && (
+                <button
+                  className={styles.nextButton}
+                  onClick={() => router.push("/a4")}
+                >
+                  <span>Clarify at A4</span>
+                  <span className={styles.nextArrow}>→</span>
+                </button>
+              )}
 
               <button
                 className={styles.nextButton}

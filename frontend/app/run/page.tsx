@@ -275,7 +275,13 @@ function Pipeline3D({
     const camera = new THREE.PerspectiveCamera(44, container.clientWidth / container.clientHeight, 0.1, 200);
     camera.position.set(0, 4.5, 19);
 
-    const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+    let renderer: THREE.WebGLRenderer;
+    try {
+      renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+    } catch {
+      // WebGL unavailable (e.g. headless/software GPU): keep the DOM dashboard usable.
+      return;
+    }
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     renderer.setSize(container.clientWidth, container.clientHeight);
     container.appendChild(renderer.domElement);
@@ -383,7 +389,7 @@ function Pipeline3D({
 
     let lastSignature = "";
     let rafId = 0;
-    const clock = new THREE.Clock();
+    const timer = new THREE.Timer();
 
     const syncGraph = (list: NodeRec[], selectedKey: string | null) => {
       const activeNodes = list.filter((n) => !CONTAINERS.has(n.node));
@@ -535,7 +541,8 @@ function Pipeline3D({
 
     const animate = () => {
       rafId = requestAnimationFrame(animate);
-      const t = clock.getElapsedTime();
+      timer.update();
+      const t = timer.getElapsed();
       const { nodes: curNodes, sel: curSel } = stateRef.current;
 
       syncGraph(curNodes, curSel);

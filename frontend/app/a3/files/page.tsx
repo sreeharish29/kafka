@@ -1,6 +1,7 @@
 'use client';
 
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { useRouter } from 'next/navigation';
 import type { CSSProperties } from 'react';
 import { Canvas, useFrame } from '@react-three/fiber';
 import { Line } from '@react-three/drei';
@@ -8,10 +9,12 @@ import { Bloom, EffectComposer } from '@react-three/postprocessing';
 import * as THREE from 'three';
 import { JetBrains_Mono } from 'next/font/google';
 import styles from './replay.module.css';
-import { BASE_PPS, L, Warp, buildModel, buildWires, layoutFor, parseArticles, parseJsonl, shortUrl, upperBound } from './model';
+import { BASE_PPS, L, Warp, buildModel, buildWires, laneBounds, layoutFor, parseArticles, parseJsonl, shortUrl, upperBound } from './model';
+import type { LaneBounds } from './model';
 import type { Article, Crawl, Ev, Job, Wire } from './model';
 import { makeSample } from './sample';
 import { streamVerify } from './live';
+import { getClarificationSnapshot, subscribeClarification } from '../../lib/verifyClient';
 
 const mono = JetBrains_Mono({ subsets: ['latin'], variable: '--font-mono' });
 
@@ -31,7 +34,6 @@ const FOLLOW = 0.72; // playhead sits at this fraction of the viewport
 const WIRE_GROW = 0.6; // display seconds for a wire to reach its box
 const PER_WIRE = 2; // particles per running wire
 const FLOW_PERIOD = 1.1; // display seconds for a particle to cross a wire
-const SPEEDS = [0.5, 1, 2, 4, 8];
 
 type RunState = 'run' | 'ok' | 'fail';
 type Clock = { tau: number; playing: boolean; speed: number; pps: number; scroll: number; viewW: number };
@@ -101,7 +103,7 @@ const WireLine = memo(function WireLine({ w, state, clock }: WireItem & { clock:
 function Flow({ items, clock }: { items: WireItem[]; clock: React.MutableRefObject<Clock> }) {
   const MAX = 96;
   const itemsRef = useRef(items);
-  itemsRef.current = items;
+  useEffect(() => { itemsRef.current = items; }, [items]);
 
   const geo = useMemo(() => {
     const g = new THREE.BufferGeometry();
@@ -109,6 +111,10 @@ function Flow({ items, clock }: { items: WireItem[]; clock: React.MutableRefObje
     g.setDrawRange(0, 0);
     return g;
   }, []);
+  // useFrame updates the vertex buffer; go through a ref so the
+  // render-created geometry is never mutated directly from render scope.
+  const geoRef = useRef(geo);
+  useEffect(() => { geoRef.current = geo; }, [geo]);
 
   const sprite = useMemo(() => {
     const c = document.createElement('canvas');
@@ -126,29 +132,32 @@ function Flow({ items, clock }: { items: WireItem[]; clock: React.MutableRefObje
   const color = useMemo(() => new THREE.Color(TONE_HEX.run).lerp(new THREE.Color('#ffffff'), 0.4).multiplyScalar(2.6), []);
 
   useFrame(() => {
+    const g = geoRef.current;
     const tau = clock.current.tau;
-    const pos = geo.attributes.position.array as Float32Array;
+    const pos = g.attributes.position.array as Float32Array;
     let n = 0;
     for (const { w, state } of itemsRef.current) {
       if (state !== 'run') continue;
       const last = w.world.length - 1;
+      if (last < 1) continue;
       const head = easeInOutSine(clamp((tau - w.tauS) / WIRE_GROW, 0, 1));
       for (let p = 0; p < PER_WIRE; p++) {
         const u = ((tau - w.tauS) / FLOW_PERIOD + p / PER_WIRE) % 1;
         if (u > head || n >= MAX) continue;
         const f = u * last;
-        const i = Math.floor(f);
+        const i = clamp(Math.floor(f), 0, last);
         const r = f - i;
         const A = w.world[i];
-        const B = w.world[Math.min(last, i + 1)];
+        const B = w.world[Math.min(last, i + 1)] ?? A;
+        if (!A || !B) continue;
         pos[n * 3] = A[0] + (B[0] - A[0]) * r;
         pos[n * 3 + 1] = A[1] + (B[1] - A[1]) * r;
         pos[n * 3 + 2] = 0.5;
         n++;
       }
     }
-    geo.setDrawRange(0, n);
-    geo.attributes.position.needsUpdate = true;
+    g.setDrawRange(0, n);
+    g.attributes.position.needsUpdate = true;
   });
 
   return (
@@ -162,18 +171,14 @@ function Scene({
   items,
   clock,
   height,
-  drive,
 }: {
   items: WireItem[];
   clock: React.MutableRefObject<Clock>;
   height: number;
-  drive: React.MutableRefObject<((dt: number) => void) | null>;
 }) {
   const group = useRef<THREE.Group>(null);
 
-  // the clock is advanced HERE, so the DOM scroll and the canvas move in the same frame
-  useFrame((_, dt) => {
-    drive.current?.(dt);
+  useFrame(() => {
     const c = clock.current;
     group.current?.position.set(-c.scroll - c.viewW / 2, height / 2, 0);
     group.current?.scale.set(c.pps / BASE_PPS, 1, 1);
@@ -200,9 +205,9 @@ function Scene({
    ===================================================================== */
 
 const CrawlBox = memo(function CrawlBox({
-  c, tauS, tauE, y, state, selected, onSelect,
+  c, tauS, tauE, cap, y, state, selected, onSelect,
 }: {
-  c: Crawl; tauS: number; tauE: number | null; y: number; state: RunState; selected: boolean; onSelect: (url: string) => void;
+  c: Crawl; tauS: number; tauE: number | null; cap: number; y: number; state: RunState; selected: boolean; onSelect: (url: string) => void;
 }) {
   const run = state === 'run';
   const dur = c.tEnd !== null ? c.tEnd - c.tStart : 0;
@@ -216,7 +221,7 @@ const CrawlBox = memo(function CrawlBox({
       data-tone={TONE_NAME[state]}
       data-run={run}
       data-sel={selected}
-      style={cssVars({ '--s': tauS, '--d': tauE === null ? 0 : tauE - tauS, '--y': `${y}px`, '--h': `${L.LANE_H}px` })}
+      style={cssVars({ '--s': tauS, '--d': tauE === null ? 0 : tauE - tauS, '--cap': cap, '--y': `${y}px`, '--h': `${L.LANE_H}px` })}
       onClick={() => onSelect(c.url)}
     >
       <span className={styles.head}>
@@ -254,13 +259,16 @@ const JobBox = memo(function JobBox({ j, tauS, tauE, y, state }: { j: Job; tauS:
    ===================================================================== */
 
 export default function Page() {
+  const router = useRouter();
+  const clarification = useSyncExternalStore(subscribeClarification, getClarificationSnapshot, () => null);
   const [events, setEvents] = useState<Ev[]>([]);
   const [articles, setArticles] = useState<Record<string, Article>>({});
   const [source, setSource] = useState('loading');
-  const [skip, setSkip] = useState(true);
-  const [speed, setSpeed] = useState(1);
-  const [pps, setPps] = useState(90);
+  const skip = true;
+  const speed = 1;
+  const pps = 90;
   const [playing, setPlaying] = useState(true);
+  const [atEnd, setAtEnd] = useState(false);
   const [cursor, setCursor] = useState(0);
   const [selected, setSelected] = useState<string | null>(null);
 
@@ -317,33 +325,6 @@ export default function Page() {
     return () => { dead = true; };
   }, []);
 
-  const onFiles = async (files: FileList | null) => {
-    if (!files?.length) return;
-    abortRef.current?.abort();
-    liveRef.current = false;
-    setLive(false);
-    let evs: Ev[] | null = null;
-    let arts: Record<string, Article> | null = null;
-    for (const f of Array.from(files)) {
-      const text = await f.text();
-      if (f.name.endsWith('.jsonl')) evs = parseJsonl(text);
-      else {
-        try { arts = parseArticles(JSON.parse(text)); } catch { /* not json */ }
-      }
-    }
-    if (evs?.length) {
-      setEvents(evs);
-      setArticles(arts ?? {});
-      setSource(Array.from(files).map((f) => f.name).join(' + '));
-      setSelected(null);
-      setResult(null);
-      setStage('idle');
-      setRunId((r) => r + 1);
-    } else if (arts) {
-      setArticles(arts);
-    }
-  };
-
   /* ------------------------------------------------ live stream */
   const startLive = async (override?: string) => {
     const text = (override ?? sentence).trim();
@@ -364,7 +345,7 @@ export default function Page() {
     setSource('live');
     setRunId((r) => r + 1);
 
-    let base: number | null = null;
+    setSentence(text);
     let evBuf: Ev[] = [];
     let artBuf: Record<string, Article> = {};
     let raf = 0;
@@ -463,8 +444,9 @@ export default function Page() {
       try { q = sessionStorage.getItem('sentence'); } catch { /* storage unavailable */ }
     }
     if (q?.trim()) {
-      setSentence(q);
-      startLive(q);
+      // Defer to a microtask so the initial live run does not setState
+      // synchronously inside the mount effect (cascading render).
+      queueMicrotask(() => { startLive(q); });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -473,7 +455,8 @@ export default function Page() {
   const model = useMemo(() => buildModel(events), [events]);
   const warp = useMemo(() => new Warp(events.map((e) => e.t), skip), [events, skip]);
   const lay = useMemo(() => layoutFor(model.jobs.length, model.workers), [model]);
-  const wires = useMemo(() => buildWires(model, warp, lay), [model, warp, lay]);
+  const bounds: LaneBounds = useMemo(() => laneBounds(model, warp), [model, warp]);
+  const wires = useMemo(() => buildWires(model, warp, lay, bounds), [model, warp, lay, bounds]);
   const evTau = useMemo(() => events.map((e) => warp.tau(e.t)), [events, warp]);
   const tau0 = warp.TAU[0];
   const endTau = warp.tau(model.tEnd) + 0.8;
@@ -488,6 +471,7 @@ export default function Page() {
       c.tau = tau0;
       c.playing = true;
       setPlaying(true);
+      setAtEnd(false);
       cursorRef.current = 0;
       setCursor(0);
     }
@@ -509,6 +493,7 @@ export default function Page() {
           if (!liveRef.current) {
             c.playing = false;
             setPlaying(false);
+            setAtEnd(true);
           }
         }
       }
@@ -538,11 +523,27 @@ export default function Page() {
     };
   });
 
+  // Drive the timeline from rAF rather than WebGL's frame loop so the replay
+  // still plays when WebGL context creation fails.
+  useEffect(() => {
+    let raf = 0;
+    let last = 0;
+    const tick = (now: number) => {
+      const dt = last ? Math.min(0.1, (now - last) / 1000) : 0;
+      last = now;
+      drive.current?.(dt);
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, []);
+
   const togglePlay = () => {
     const c = clock.current;
     if (!c.playing && c.tau >= endTau - 0.01) c.tau = tau0; // replay from the start
     c.playing = !c.playing;
     setPlaying(c.playing);
+    setAtEnd(false);
   };
 
   const onSelect = useCallback((url: string) => setSelected(url), []);
@@ -623,27 +624,17 @@ export default function Page() {
               {live ? 'Stop' : 'Verify live'}
             </button>
 
+            <button
+              type="button"
+              className={styles.nextBtn}
+              onClick={() => router.push(clarification ? '/a4' : '/a5')}
+            >
+              A4/A5 →
+            </button>
+
             <button type="button" className={styles.btn} onClick={togglePlay}>
-              {playing ? 'Pause' : clock.current.tau >= endTau - 0.01 ? 'Replay' : 'Play'}
+              {playing ? 'Pause' : atEnd ? 'Replay' : 'Play'}
             </button>
-            <span className={styles.seg} role="group" aria-label="Speed">
-              {SPEEDS.map((s) => (
-                <button key={s} type="button" className={styles.segBtn} aria-pressed={speed === s} onClick={() => setSpeed(s)}>
-                  {s}x
-                </button>
-              ))}
-            </span>
-            <button type="button" className={styles.btn} aria-pressed={skip} onClick={() => setSkip((v) => !v)}>
-              Skip gaps
-            </button>
-            <label className={styles.zoom}>
-              Zoom
-              <input type="range" min={40} max={220} value={pps} onChange={(e) => setPps(Number(e.target.value))} />
-            </label>
-            <label className={styles.btn}>
-              Load files
-              <input type="file" multiple accept=".jsonl,.json" hidden onChange={(e) => onFiles(e.target.files)} />
-            </label>
           </div>
         </div>
 
@@ -661,7 +652,10 @@ export default function Page() {
             aria-label="Seek"
             onPointerDown={() => (scrubbing.current = true)}
             onPointerUp={() => (scrubbing.current = false)}
-            onChange={(e) => (clock.current.tau = Number(e.target.value))}
+            onChange={(e) => {
+              clock.current.tau = Number(e.target.value);
+              setAtEnd(false);
+            }}
           />
           <span className={styles.stats}>
             <span>queued {view.waiting}</span>
@@ -683,8 +677,9 @@ export default function Page() {
               camera={{ position: [0, 0, 100], zoom: 1, near: 0.1, far: 500 }}
               gl={{ antialias: false, powerPreference: 'high-performance' }}
               resize={{ offsetSize: true }}
+              fallback={<div className={styles.webglFallback}>WebGL unavailable — showing timeline only</div>}
             >
-              <Scene items={items} clock={clock} height={lay.height} drive={drive} />
+              <Scene items={items} clock={clock} height={lay.height} />
             </Canvas>
           </div>
 
@@ -726,18 +721,22 @@ export default function Page() {
                   y={lay.jobY(j.row)}
                 />
               ))}
-              {view.crawls.map(({ c, w, state }) => (
-                <CrawlBox
-                  key={c.url}
-                  c={c}
-                  state={state}
-                  tauS={w.tauS}
-                  tauE={w.tauE}
-                  y={lay.laneY(c.worker)}
-                  selected={detail?.url === c.url}
-                  onSelect={onSelect}
-                />
-              ))}
+              {view.crawls.map(({ c, w, state }) => {
+                const b = bounds.get(`${c.url}#${c.iStart}`);
+                return (
+                  <CrawlBox
+                    key={`${c.url}#${c.iStart}#${c.worker}`}
+                    c={c}
+                    state={state}
+                    tauS={b?.tauS ?? w.tauS}
+                    tauE={b?.tauE ?? w.tauE}
+                    cap={b?.cap ?? w.tauE ?? endTau}
+                    y={lay.laneY(c.worker)}
+                    selected={detail?.url === c.url}
+                    onSelect={onSelect}
+                  />
+                );
+              })}
             </div>
             <div ref={headRef} className={styles.playhead} />
           </div>

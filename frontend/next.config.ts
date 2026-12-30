@@ -5,6 +5,7 @@ const nextConfig: NextConfig = {
   partialPrefetching: true,
   async rewrites() {
     return [
+      { source: "/events", destination: "/api/replay/events" },
       { source: "/events.jsonl", destination: "/api/replay/events" },
       { source: "/articles.json", destination: "/api/replay/articles" },
     ];

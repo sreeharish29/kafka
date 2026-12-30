@@ -103,8 +103,10 @@ export function buildModel(events: Ev[]): Model {
   const queuedMap = new Map<string, Queued>();
   const queued: Queued[] = [];
   const open = new Map<string, Crawl>();
+  const seenCrawl = new Set<string>();
   const crawls: Crawl[] = [];
-  let baseWorkers = 6;
+  const MAX_WORKERS = 6;
+  let baseWorkers = MAX_WORKERS;
   let queries: string[] = [];
   let round = 0;
 
@@ -120,8 +122,14 @@ export function buildModel(events: Ev[]): Model {
   const assignLane = (t: number, end: number) => {
     let k = laneFree.findIndex((f) => f <= t);
     if (k < 0) {
-      k = laneFree.length;
-      laneFree.push(0);
+      if (laneFree.length < MAX_WORKERS) {
+        k = laneFree.length;
+        laneFree.push(0);
+      } else {
+        // All 6 worker lanes busy: queue on the lane that frees up earliest
+        // instead of growing the UI to 11/23 stacked worker rows.
+        k = laneFree.indexOf(Math.min(...laneFree));
+      }
     }
     laneFree[k] = end;
     return k;
@@ -135,7 +143,7 @@ export function buildModel(events: Ev[]): Model {
   events.forEach((ev, i) => {
     switch (ev.type) {
       case 'run_start':
-        baseWorkers = Number(ev.workers) || 6;
+        baseWorkers = Math.min(MAX_WORKERS, Number(ev.workers) || MAX_WORKERS);
         queries = [];
         addQueries(ev.queries);
         break;
@@ -208,6 +216,12 @@ export function buildModel(events: Ev[]): Model {
       }
       case 'crawl_start': {
         const url = str(ev.url);
+        // One URL = one crawl in the timeline model. Logs can emit multiple
+        // crawl_start events for the same URL (overlapping fetch rounds);
+        // keeping only the first avoids duplicate wire/box keys and keeps
+        // `crawls` and `wires` index-aligned.
+        if (seenCrawl.has(url)) break;
+        seenCrawl.add(url);
         const q = queuedMap.get(url);
         const worker =
           ev.worker !== undefined && ev.worker !== null
@@ -228,7 +242,11 @@ export function buildModel(events: Ev[]): Model {
         break;
       }
       case 'crawl_done': {
-        const c = open.get(str(ev.url));
+        // Normally paired with the open crawl for this URL; if a duplicate
+        // crawl_done arrives after deduplication, close the still-open crawl
+        // for the same URL instead of dropping the completion.
+        const url = str(ev.url);
+        const c = open.get(url) ?? crawls.find((x) => x.url === url && x.tEnd === null);
         if (!c) break;
         c.iEnd = i;
         c.tEnd = ev.t;
@@ -242,7 +260,8 @@ export function buildModel(events: Ev[]): Model {
     }
   });
 
-  const workers = Math.max(baseWorkers, laneFree.length, ...crawls.map((c) => c.worker + 1));
+  // Exactly 6 worker lanes: crawls are packed into those 6, never 11/23 rows.
+  const workers = Math.min(MAX_WORKERS, Math.max(baseWorkers, laneFree.length, ...crawls.map((c) => c.worker + 1)));
 
   return {
     events,
@@ -344,11 +363,42 @@ export type Wire = {
 const SAMPLES = 48;
 
 /** job bar -> crawl box. Leaves the bar going down, enters the box from the left. */
-export function buildWires(m: Model, warp: Warp, lay: Layout): Wire[] {
+export type LaneBounds = Map<string, { tauS: number; tauE: number; cap: number }>;
+
+/** Compute display-tau bounds per crawl so boxes in one lane never overlap. */
+export function laneBounds(m: Model, warp: Warp): LaneBounds {
+  const groups = new Map<number, { c: Crawl; s: number; e: number }[]>();
+  for (const c of m.crawls) {
+    const arr = groups.get(c.worker) ?? [];
+    arr.push({ c, s: warp.tau(c.tStart), e: c.tEnd === null ? null : warp.tau(c.tEnd) } as { c: Crawl; s: number; e: number });
+    groups.set(c.worker, arr);
+  }
+  const GAP = 0.30;   // ~27 px clear gap at pps=90
+  const MIN_W = 0.95; // ~85 px minimum readable box width
+  const out: LaneBounds = new Map();
+  for (const arr of groups.values()) {
+    arr.sort((a, b) => a.s - b.s);
+    let prevEnd = Number.NEGATIVE_INFINITY;
+    for (let i = 0; i < arr.length; i++) {
+      const { c, s, e } = arr[i];
+      const start = Math.max(s, prevEnd + GAP);
+      const end = Math.max(start + MIN_W, e ?? start + 1.6);
+      // Cap a still-growing running box before the next box begins.
+      const next = arr[i + 1];
+      const cap = next ? Math.max(next.s, end + GAP) - GAP : end;
+      out.set(`${c.url}#${c.iStart}`, { tauS: start, tauE: end, cap });
+      prevEnd = end;
+    }
+  }
+  return out;
+}
+
+export function buildWires(m: Model, warp: Warp, lay: Layout, bounds?: LaneBounds): Wire[] {
   const jobById = new Map(m.jobs.map((j) => [j.id, j]));
 
   return m.crawls.map((c) => {
-    const x1 = warp.tau(c.tStart) * BASE_PPS;
+    const b = bounds?.get(`${c.url}#${c.iStart}`);
+    const x1 = (b?.tauS ?? warp.tau(c.tStart)) * BASE_PPS;
     const y1 = lay.laneY(c.worker) + L.LANE_H / 2;
 
     const j = c.job ? jobById.get(c.job) : undefined;
@@ -378,10 +428,10 @@ export function buildWires(m: Model, warp: Warp, lay: Layout): Wire[] {
       ]);
     }
     return {
-      key: c.url,
+      key: `${c.url}#${c.iStart}`,
       world,
-      tauS: warp.tau(c.tStart),
-      tauE: c.tEnd === null ? null : warp.tau(c.tEnd),
+      tauS: b?.tauS ?? warp.tau(c.tStart),
+      tauE: b?.tauE ?? (c.tEnd === null ? null : warp.tau(c.tEnd)),
     };
   });
 }

@@ -2,16 +2,19 @@
 from __future__ import annotations
 
 import sys
+import time
 from pathlib import Path
 
 from langchain_core.runnables import RunnableConfig
+from langgraph.checkpoint.memory import InMemorySaver
+from langgraph.errors import GraphInterrupt
 from langgraph.graph import END, START, StateGraph
 from langgraph.types import Send
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from backend.helper.events import traced
+from backend.helper.events import _safe, emit, start_run, traced
 from backend.nodes import a1, a2, a3, a4, a5, a6, a7, a8
 from backend.stageB.influence import b9, b10
 from backend.stageB.reduction import b6, b7, b8
@@ -126,12 +129,36 @@ def b_aggregate(state: StageAState) -> dict:
     return {"final_results": ordered}
 
 
+def _traced_a4(fn):
+    """Like traced('a4', 'A'), but an interrupt is a pause for clarification, not a node error."""
+    async def wrapper(state, config: RunnableConfig):
+        cfg = (config or {}).get("configurable", {}) or {}
+        start_run(str(cfg.get("run_id") or cfg.get("thread_id") or "dev"))
+        emit("node_start", node="a4", stage="A")
+        t = time.monotonic()
+        try:
+            out = await fn(state)
+        except GraphInterrupt:
+            emit("node_waiting", node="a4", stage="A")
+            raise
+        except Exception as e:
+            emit("node_error", node="a4", stage="A", error=repr(e))
+            raise
+        emit("node_done", node="a4", stage="A", ms=round((time.monotonic() - t) * 1000))
+        emit("node_output", node="a4", stage="A", output=_safe(out))
+        return out
+
+    wrapper.__name__ = "a4"
+    wrapper.__annotations__["state"] = StageAState
+    return wrapper
+
+
 def build(checkpointer=None):
     g = StateGraph(StageAState)
 
     # Stage A nodes
     for name, mod in STAGE_A_ORDER:
-        g.add_node(name, traced(name, "A")(mod.run))
+        g.add_node(name, (_traced_a4 if name == "a4" else traced(name, "A"))(mod.run))
 
     stage_a_names = [START] + [n for n, _ in STAGE_A_ORDER]
     for src, dst in zip(stage_a_names, stage_a_names[1:]):
@@ -158,4 +185,4 @@ def build(checkpointer=None):
     return g.compile(checkpointer=checkpointer)
 
 
-graph = build()  # exported for `langgraph dev`, which supplies its own checkpointer
+graph = build(checkpointer=InMemorySaver())  # checkpointer required for A4 interrupt/resume

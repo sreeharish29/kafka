@@ -1,9 +1,10 @@
-import asyncio, json, os
+import asyncio, json, os, re
 from pathlib import Path
 from dotenv import load_dotenv
 from langchain_cohere import ChatCohere
 from langsmith import traceable
-from .mcp_client import get_tools
+from .mcp_client import call_tool
+from backend.helper.events import emit
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -21,24 +22,37 @@ def _extract(raw) -> str:
     except Exception:
         return txt.strip()
 
+
+async def _safe_call(name: str, payload: dict, default=""):
+    """Call an MCP tool without letting a flaky remote endpoint abort Stage A."""
+    try:
+        return await call_tool(name, payload)
+    except Exception as exc:
+        emit("mcp_warning", tool=name, error=str(exc)[:300])
+        return default
+
+
 @traceable(name="a1_session_memory", run_type="chain")
 async def run(state) -> dict:
-    tools = await get_tools()
     base_mem = state.memory.model_dump() if hasattr(state.memory, "model_dump") else dict(state.memory)
-    #take the prompt 
-    kw_res = await LLM.ainvoke(PROMPTS["keywords"].format(query=state.query))
-    keywords = [k.strip() for k in kw_res.content.split(",") if k.strip()][:5]
-    #get the tools 
+    try:
+        kw_res = await LLM.ainvoke(PROMPTS["keywords"].format(query=state.query))
+        keywords = [k.strip() for k in kw_res.content.split(",") if k.strip()][:5]
+    except Exception as exc:
+        emit("a1_warning", stage="keywords", error=str(exc)[:300])
+        keywords = [w for w in re.findall(r"[A-Za-z0-9\-]+", state.query) if len(w) > 2][:5]
+
+    # Each MCP call retries internally and degrades to empty context on failure.
     hits = await asyncio.gather(
-        tools["memory_search"].ainvoke({"query": state.query, "limit": 5}),
-        *[tools["graph_find_entities"].ainvoke({"query": k, "limit": 5}) for k in keywords],
+        _safe_call("memory_search", {"query": state.query, "limit": 5}),
+        *[_safe_call("graph_find_entities", {"query": k, "limit": 5}) for k in keywords],
     )
-    #get from mem search and graph search 
     seeds = list(dict.fromkeys(line for h in hits[1:] for line in _extract(h).splitlines() if line))[:5]
     graph_ctx = ""
     if seeds:
-        raw_graph = await tools["graph_connected_context"].ainvoke(
-            {"seeds": seeds, "hops": 2, "include_expired": False, "limit": 50}
+        raw_graph = await _safe_call(
+            "graph_connected_context",
+            {"seeds": seeds, "hops": 2, "include_expired": False, "limit": 50},
         )
         graph_ctx = _extract(raw_graph)
 
@@ -46,7 +60,11 @@ async def run(state) -> dict:
     if not context:
         update = {"already_present_in_db": "no", "memory": base_mem, "graph_seeds": []}
     else:
-        summary = (await LLM.ainvoke(PROMPTS["consolidate"].format(query=state.query, context=context))).content.strip()
+        try:
+            summary = (await LLM.ainvoke(PROMPTS["consolidate"].format(query=state.query, context=context))).content.strip()
+        except Exception as exc:
+            emit("a1_warning", stage="consolidate", error=str(exc)[:300])
+            summary = ""
         found = bool(summary) and summary.upper() != "NONE"
         update = {
             "already_present_in_db": "yes" if found else "no",

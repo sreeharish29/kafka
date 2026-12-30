@@ -122,6 +122,35 @@
   background: rgba(var(--cyan), 0.09);
 }
 
+.nextBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 20px;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  color: #04121d;
+  cursor: pointer;
+  border: 1px solid rgb(var(--cyan));
+  border-radius: 999px;
+  background: linear-gradient(180deg, rgb(var(--cyan)), #36b4f0);
+  box-shadow: 0 0 18px rgba(var(--cyan), 0.55), 0 2px 8px rgba(0, 0, 0, 0.35);
+  transition: transform 160ms ease, box-shadow 160ms ease, filter 160ms ease;
+}
+
+.nextBtn:hover {
+  transform: translateY(-1px);
+  filter: brightness(1.1);
+  box-shadow: 0 0 26px rgba(var(--cyan), 0.8), 0 3px 10px rgba(0, 0, 0, 0.4);
+}
+
+.nextBtn:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: 2px;
+}
+
 .seg {
   display: inline-flex;
   gap: 2px;
@@ -352,7 +381,7 @@ button.box {
 }
 
 .box[data-run='true'] {
-  width: max(8px, calc((var(--tau) - var(--s)) * var(--pps) * 1px));
+  width: max(8px, calc((min(var(--tau), var(--cap, var(--tau))) - var(--s)) * var(--pps) * 1px));
 }
 
 .box[data-tone='red'] {
@@ -679,6 +708,12 @@ button.box {
     --a3-fill: 100%;
     --a3-tail: 0.9;
   }
+}
+
+.webglFallback {
+  padding: 12px;
+  font-size: 11px;
+  color: var(--ink-faint);
 }
 
 @media (prefers-reduced-motion: reduce) {

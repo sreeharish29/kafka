@@ -13,6 +13,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 load_dotenv(ROOT / ".env")
 
+from backend.helper.events import emit
 from backend.helper.search_fetch import search_fetch
 from backend.state import Entity
 
@@ -49,30 +50,49 @@ async def _resolve_slot(query: str, slot: Slot, resolved: dict[str, str]) -> tup
     q_text = _fill(slot.question, resolved)
     queries = [_fill(q, resolved) for q in slot.queries]
 
-    articles = await search_fetch(queries)
-    snippets = [
-        f"[{a['title']}]\n{a['text'][:2500]}"
-        for a in articles.values()
-        if a.get("success") and a.get("text")
-    ][:6]
+    try:
+        articles = await search_fetch(queries)
+        snippets = [
+            f"[{a['title']}]\n{a['text'][:2500]}"
+            for a in articles.values()
+            if a.get("success") and a.get("text")
+        ][:6]
 
-    if not snippets:
-        return slot.id, ""
+        if not snippets:
+            return slot.id, ""
 
-    res = await ANSWER_LLM.ainvoke(
-        PROMPTS["resolve_slot"].format(
-            mention=slot.mention,
-            query=query,
-            question=q_text,
-            context="\n\n".join(snippets),
+        res = await ANSWER_LLM.ainvoke(
+            PROMPTS["resolve_slot"].format(
+                mention=slot.mention,
+                query=query,
+                question=q_text,
+                context="\n\n".join(snippets),
+            )
         )
-    )
-    return slot.id, (res.answer.strip() if res.confidence >= 0.6 else "")
+        return slot.id, (res.answer.strip() if res.confidence >= 0.6 else "")
+    except Exception as e:
+        # A failed search or LLM call must not abort the whole run: treat this slot as unresolved.
+        emit("a3_slot_error", slot=slot.id, mention=slot.mention, error=repr(e))
+        return slot.id, ""
 
 
 async def run(state) -> dict:
     memory_ctx = getattr(state.memory, "consolidated_context", "")
-    plan = await SLOT_LLM.ainvoke(PROMPTS["extract_slots"].format(query=state.query, memory=memory_ctx))
+    try:
+        plan = await SLOT_LLM.ainvoke(PROMPTS["extract_slots"].format(query=state.query, memory=memory_ctx))
+    except Exception as e:
+        # Cohere/structured-output failure: emit a clear event and fall through unchanged.
+        emit("a3_error", phase="slot_plan", error=repr(e))
+        update = {
+            "given_sentence": state.query,
+            "modified_sentence": state.query,
+            "entities": [],
+            "a3_unresolved": [],
+        }
+        for k, v in update.items():
+            if hasattr(state, k):
+                setattr(state, k, v)
+        return update
 
     pending = list(plan.slots)
     resolved: dict[str, str] = {}
@@ -87,8 +107,16 @@ async def run(state) -> dict:
         if not ready:
             break
 
-        results = await asyncio.gather(*[_resolve_slot(state.query, s, resolved) for s in ready])
-        for sid, ans in results:
+        results = await asyncio.gather(
+            *[_resolve_slot(state.query, s, resolved) for s in ready],
+            return_exceptions=True,
+        )
+        for s, res in zip(ready, results):
+            if isinstance(res, BaseException):
+                emit("a3_slot_error", slot=s.id, mention=s.mention, error=repr(res))
+                failed.add(s.id)
+                continue
+            sid, ans = res
             if ans:
                 resolved[sid] = ans
             else:

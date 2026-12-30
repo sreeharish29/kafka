@@ -30,6 +30,7 @@ except Exception:                      # keeps the module importable without lan
 LOG_DIR = Path(os.getenv("EVENTS_LOG_DIR") or Path(__file__).resolve().parents[1] / "logs")
 
 _emit_fn = contextvars.ContextVar("emit_fn", default=None)
+_RUN_ID = contextvars.ContextVar("run_id", default=None)
 _RUNS = {}                             # run_id -> (t0, sinks): shared across nodes so `t` keeps counting
 
 
@@ -64,11 +65,54 @@ def start_run(run_id, sinks=(), log_to_file=True):
                 print(f"  emit sink error: {e!r}")
 
     _emit_fn.set(_emit)
+    _RUN_ID.set(run_id)
     return _emit
+
+
+def current_run_id():
+    return _RUN_ID.get()
 
 
 def end_run(run_id):
     _RUNS.pop(run_id, None)
+
+
+def articles_path(run_id):
+    """Per-run articles.json: link + title + full extracted body for every A3 crawl."""
+    return LOG_DIR / f"{run_id}.articles.json"
+
+
+def read_articles(run_id):
+    path = articles_path(run_id)
+    if not path.exists():
+        return {}
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
+    except Exception:
+        return {}
+
+
+def merge_articles(run_id, new_results):
+    """Accumulate crawl bodies into {run_id}.articles.json (A3 runs several fetch rounds)."""
+    articles = read_articles(run_id)
+    for url, item in (new_results or {}).items():
+        if isinstance(item, dict):
+            articles[url] = {
+                "url": url,
+                "final_url": url,
+                "success": bool(item.get("success")),
+                "title": item.get("title") or "",
+                "text": item.get("text") or "",
+                "error": item.get("error"),
+                "found_by": item.get("found_by") or [],
+            }
+    path = articles_path(run_id)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(articles, ensure_ascii=False, default=str), encoding="utf-8")
+    tmp.replace(path)
+    return articles
 
 
 def emit(type, **data):

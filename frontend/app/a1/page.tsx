@@ -10,9 +10,11 @@ import {
   getJob,
   lastSentence,
   startVerify,
+  toLegacyEvent,
   type A1Payload,
   type RetrievedChunk,
 } from "../lib/verifyClient";
+import { fetchRun, resolveRunId } from "../lib/a5Client";
 
 const Graph3D = dynamic(() => import("../components/Graph3D"), {
   ssr: false,
@@ -78,40 +80,73 @@ export default function A1Page() {
   );
 
   useEffect(() => {
-    let job = getJob();
-    if (!job) {
-      const s = lastSentence();
-      if (!s) {
-        router.replace("/home");
-        return;
+    let active = true;
+    let unsubscribe: (() => void) | undefined;
+
+    void (async () => {
+      await Promise.resolve(); // keep state updates async (react-hooks/set-state-in-effect)
+      let job = getJob();
+      if (!job) {
+        const s = lastSentence();
+        if (!s) {
+          // Direct navigation with no session state: hydrate from the backend's
+          // latest run instead of bouncing to /home ("Verify the given sentence").
+          const id = await resolveRunId();
+          if (!active) return;
+          if (!id) {
+            router.replace("/home");
+            return;
+          }
+          try {
+            const snap = await fetchRun(id);
+            if (!active) return;
+            if (snap.sentence) setSentence(snap.sentence);
+            setSessionId(id);
+            for (const ev of snap.events) {
+              const legacy = toLegacyEvent(ev, id);
+              if (!legacy) continue;
+              if (legacy.type === "a1") {
+                setA1(legacy.a1);
+                setSessionId(legacy.session_id);
+              } else if (legacy.type === "done") {
+                setExecutionTime(`${Number(legacy.execution_time_seconds).toFixed(2)}s`);
+              }
+            }
+          } catch {
+            if (active) router.replace("/home");
+          }
+          return;
+        }
+        job = startVerify(s);
       }
-      job = startVerify(s);
-    }
+      if (!active) return;
 
-    setSentence(job.sentence);
-    setStartedAt(job.startedAt);
+      setSentence(job.sentence);
+      setStartedAt(job.startedAt);
 
-    const unsubscribe = job.subscribe((ev) => {
-      switch (ev.type) {
-        case "session":
-          setSessionId(ev.session_id);
-          break;
-        case "a1":
-          setSessionId(ev.session_id);
-          setA1(ev.a1);
-          break;
-        case "error":
-          setError({ stage: ev.stage, message: ev.error });
-          break;
-        case "done":
-          setExecutionTime(
-            `${Number(ev.execution_time_seconds).toFixed(2)}s`
-          );
-          break;
-      }
-    });
+      unsubscribe = job.subscribe((ev) => {
+        switch (ev.type) {
+          case "session":
+            setSessionId(ev.session_id);
+            break;
+          case "a1":
+            setSessionId(ev.session_id);
+            setA1(ev.a1);
+            break;
+          case "error":
+            setError({ stage: ev.stage, message: ev.error });
+            break;
+          case "done":
+            setExecutionTime(`${Number(ev.execution_time_seconds).toFixed(2)}s`);
+            break;
+        }
+      });
+    })();
 
-    return unsubscribe;
+    return () => {
+      active = false;
+      unsubscribe?.();
+    };
   }, [router]);
 
   const memory = useMemo(

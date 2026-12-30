@@ -1,7 +1,7 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from api.routes import runs
+from api.routes import analyze, runs
 
 app = FastAPI(title="Fact Checking API", version="1.1.0")
 
@@ -14,6 +14,7 @@ app.add_middleware(
 )
 
 app.include_router(runs.router, prefix="/api", tags=["Full pipeline"])   # Stage A + B, live events
+app.include_router(analyze.router, prefix="/api", tags=["A5 analysis"])  # /api/analyze
 
 # Legacy A1-A3 routes. They import `a3` from backend.nodes.a3, which no longer exists (A3 is now a
 # plain `run` node used by graph.py), so the import fails. Keep the app alive without them.
